@@ -1,7 +1,7 @@
 --[[
-    ⚔ DEGRADE CHEAT v6 ⚔
-    Бинды + World ESP + вкл/выкл фич + улучшенное меню
-    Открыть/закрыть меню: ПРАВЫЙ SHIFT
+    ⚔ DEGRADE CHEAT v6.1 ⚔
+    Исправлены вкладки + бинды + World ESP
+    Меню: ПРАВЫЙ SHIFT
 ]]
 
 local Players = game:GetService("Players")
@@ -15,76 +15,65 @@ local CAM = workspace.CurrentCamera
 
 -- ============ КОНФИГ ============
 local Config = {
-    -- Visuals
-    ESPEnabled      = true,
-    ESPBoxes        = true,
-    ESPNames        = true,
-    ESPDistance     = true,
-    ESPHealthBar    = true,
-    ESPTracers      = false,
-    ESPIgnoreDead   = true,
-    ESPMaxDist      = 500,
-    ESPColor        = Color3.fromRGB(0, 210, 140),
-    FOVCircle       = true,
-    -- World ESP
-    WorldESP        = true,
-    WorldESPColor   = Color3.fromRGB(255, 200, 60),
-    WorldNames      = {"Chest", "Loot", "Item", "Door", "Coin", "Weapon", "Pickup"},
-    -- Aim
-    SilentAim       = false,
-    SilentRange     = 80,
-    HitChance       = 85,
-    AimMode         = "Body",
-    TargetPart      = "Head",
-    AimbotEnabled   = false,
-    AimbotSmooth    = 8,
-    -- Movement
-    WalkSpeedEnabled = true,
-    WalkSpeed        = 50,
-    JumpEnabled      = true,
-    JumpPower        = 100,
-    FlyEnabled       = false,
-    FlySpeed         = 60,
-    -- Misc
-    Fullbright      = true,
+    ESPEnabled = true, ESPBoxes = true, ESPNames = true, ESPDistance = true,
+    ESPHealthBar = true, ESPTracers = false, ESPIgnoreDead = true,
+    ESPMaxDist = 500, ESPColor = Color3.fromRGB(0, 210, 140), FOVCircle = true,
+    WorldESP = true, WorldESPColor = Color3.fromRGB(255, 200, 60),
+    WorldNames = {"Chest", "Loot", "Item", "Door", "Coin", "Weapon", "Pickup"},
+    SilentAim = false, SilentRange = 80, HitChance = 85,
+    AimMode = "Body", TargetPart = "Head", AimbotEnabled = false, AimbotSmooth = 8,
+    WalkSpeedEnabled = true, WalkSpeed = 50,
+    JumpEnabled = true, JumpPower = 100,
+    FlyEnabled = false, FlySpeed = 60,
+    Fullbright = true,
 }
 
 local ColorPalette = {
-    Color3.fromRGB(0, 210, 140),
-    Color3.fromRGB(52, 152, 219),
-    Color3.fromRGB(255, 59, 59),
-    Color3.fromRGB(241, 196, 15),
-    Color3.fromRGB(155, 89, 182),
-    Color3.fromRGB(230, 126, 34),
+    Color3.fromRGB(0, 210, 140), Color3.fromRGB(52, 152, 219),
+    Color3.fromRGB(255, 59, 59), Color3.fromRGB(241, 196, 15),
+    Color3.fromRGB(155, 89, 182), Color3.fromRGB(230, 126, 34),
 }
 local colorIndex = 1
 
 local AccentPalette = {
-    Color3.fromRGB(0, 210, 140),
-    Color3.fromRGB(52, 152, 219),
-    Color3.fromRGB(255, 59, 59),
-    Color3.fromRGB(155, 89, 182),
+    Color3.fromRGB(0, 210, 140), Color3.fromRGB(52, 152, 219),
+    Color3.fromRGB(255, 59, 59), Color3.fromRGB(155, 89, 182),
     Color3.fromRGB(230, 126, 34),
 }
 local accentIndex = 1
 
--- ============ ТЕМА ============
 local Theme = {
-    bg        = Color3.fromRGB(14, 14, 18),
-    panel     = Color3.fromRGB(20, 20, 26),
-    card      = Color3.fromRGB(23, 23, 30),
+    bg = Color3.fromRGB(14, 14, 18),
+    panel = Color3.fromRGB(20, 20, 26),
+    card = Color3.fromRGB(23, 23, 30),
     cardHover = Color3.fromRGB(30, 30, 40),
-    accent    = AccentPalette[1],
-    text      = Color3.fromRGB(234, 234, 240),
-    textDim   = Color3.fromRGB(130, 130, 150),
-    off       = Color3.fromRGB(60, 60, 78),
+    accent = AccentPalette[1],
+    text = Color3.fromRGB(234, 234, 240),
+    textDim = Color3.fromRGB(130, 130, 150),
+    off = Color3.fromRGB(60, 60, 78),
 }
 
--- Отслеживаем элементы для смены акцентного цвета
+-- ============ СОСТОЯНИЕ (объявляем ДО использования!) ============
 local accentElements = {}
+local tabs = {}
+local activeTab = nil
+local TabBar = nil
+local espData = {}
+local worldHighlights = {}
+local Keybinds = {}
+local toggleFunctions = {}
+local bindButtons = {}
+local bindListening = nil
+
+-- Функции-заглушки (переопределяем позже)
+local applyMovement
+local rescanWorld
+
+-- ============ СМЕНА АКЦЕНТА ============
 local function trackAccent(inst, prop)
     table.insert(accentElements, { inst, prop or "BackgroundColor3" })
 end
+
 local function setAccent(color)
     Theme.accent = color
     for _, e in ipairs(accentElements) do
@@ -95,7 +84,7 @@ local function setAccent(color)
     end
 end
 
--- ============ ЭКРАН (CoreGui = поверх игрового UI) ============
+-- ============ ЭКРАН ============
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "DegradeCheatUI"
 ScreenGui.ResetOnSpawn = false
@@ -107,7 +96,7 @@ if not ok then
     ScreenGui.Parent = LP:WaitForChild("PlayerGui")
 end
 
--- ============ ГЛАВНОЕ ОКНО ============
+-- ============ ОКНО ============
 local MainFrame = Instance.new("Frame")
 MainFrame.Size = UDim2.new(0, 560, 0, 480)
 MainFrame.Position = UDim2.new(0.5, -280, 0.5, -240)
@@ -131,7 +120,6 @@ Header.BorderSizePixel = 0
 Header.Parent = MainFrame
 Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 10)
 
--- Акцентная точка
 local accentDot = Instance.new("Frame")
 accentDot.Size = UDim2.new(0, 8, 0, 8)
 accentDot.Position = UDim2.new(0, 14, 0.5, -4)
@@ -156,7 +144,7 @@ local version = Instance.new("TextLabel")
 version.Size = UDim2.new(0, 60, 1, 0)
 version.Position = UDim2.new(0, 100, 0, 0)
 version.BackgroundTransparency = 1
-version.Text = "v6"
+version.Text = "v6.1"
 version.TextColor3 = Theme.accent
 version.Font = Enum.Font.GothamBold
 version.TextSize = 13
@@ -164,7 +152,70 @@ version.TextXAlignment = Enum.TextXAlignment.Left
 version.Parent = Header
 trackAccent(version, "TextColor3")
 
--- Кнопка свернуть
+-- ============ ВКЛАДКИ ============
+TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, 0, 0, 36)
+TabBar.Position = UDim2.new(0, 0, 0, 46)
+TabBar.BackgroundTransparency = 1
+TabBar.Parent = MainFrame
+
+local tabList = Instance.new("UIListLayout", TabBar)
+tabList.FillDirection = Enum.FillDirection.Horizontal
+tabList.SortOrder = Enum.SortOrder.LayoutOrder
+tabList.Padding = UDim.new(0, 4)
+
+local function makeTab(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 105, 1, 0)
+    btn.BackgroundColor3 = Theme.panel
+    btn.Text = name
+    btn.TextColor3 = Theme.textDim
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 13
+    btn.LayoutOrder = order
+    btn.Parent = TabBar
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    local content = Instance.new("ScrollingFrame")
+    content.Size = UDim2.new(1, -20, 1, -96)
+    content.Position = UDim2.new(0, 10, 0, 90)
+    content.BackgroundTransparency = 1
+    content.ScrollBarThickness = 3
+    content.ScrollBarImageColor3 = Theme.accent
+    content.CanvasSize = UDim2.new(0, 0, 0, 0)
+    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    content.Visible = false
+    content.Parent = MainFrame
+
+    local list = Instance.new("UIListLayout", content)
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Padding = UDim.new(0, 6)
+
+    tabs[name] = { btn = btn, content = content }
+
+    btn.MouseButton1Click:Connect(function()
+        -- скрыть предыдущую вкладку
+        if activeTab then
+            activeTab.btn.BackgroundColor3 = Theme.panel
+            activeTab.btn.TextColor3 = Theme.textDim
+            activeTab.content.Visible = false
+        end
+        -- показать новую
+        activeTab = tabs[name]
+        btn.BackgroundColor3 = Theme.card
+        btn.TextColor3 = Theme.accent
+        content.Visible = true
+    end)
+
+    return content
+end
+
+local visualsTab  = makeTab("Visuals", 1)
+local aimTab      = makeTab("Aim", 2)
+local movementTab = makeTab("Movement", 3)
+local miscTab     = makeTab("Misc", 4)
+
+-- Кнопка свернуть (после создания TabBar!)
 local minimizeBtn = Instance.new("TextButton")
 minimizeBtn.Size = UDim2.new(0, 26, 0, 26)
 minimizeBtn.Position = UDim2.new(1, -36, 0, 10)
@@ -190,136 +241,8 @@ minimizeBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- ============ ВКЛАДКИ ============
-local TabBar = Instance.new("Frame")
-TabBar.Size = UDim2.new(1, 0, 0, 36)
-TabBar.Position = UDim2.new(0, 0, 0, 46)
-TabBar.BackgroundTransparency = 1
-TabBar.Parent = MainFrame
-
-local tabList = Instance.new("UIListLayout", TabBar)
-tabList.FillDirection = Enum.FillDirection.Horizontal
-tabList.SortOrder = Enum.SortOrder.LayoutOrder
-tabList.Padding = UDim.new(0, 4)
-
-local tabs = {}
-local activeTab = nil
-
-local function makeTab(name, order)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 105, 1, 0)
-    btn.BackgroundColor3 = Theme.panel
-    btn.Text = name
-    btn.TextColor3 = Theme.textDim
-    btn.Font = Enum.Font.GothamMedium
-    btn.TextSize = 13
-    btn.LayoutOrder = order
-    btn.Parent = TabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-    local content = Instance.new("ScrollingFrame")
-    content.Size = UDim2.new(1, -20, 1, -96)
-    content.Position = UDim2.new(0, 10, 0, 90)
-    content.BackgroundTransparency = 1
-    content.ScrollBarThickness = 3
-    content.ScrollBarImageColor3 = Theme.accent
-    content.CanvasSize = UDim2.new(0, 0, 0, 0)
-    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    content.Visible = false
-    content.Parent = MainFrame
-    trackAccent(content.ScrollBar, "ImageColor3")
-
-    local list = Instance.new("UIListLayout", content)
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Padding = UDim.new(0, 6)
-
-    tabs[name] = { btn = btn, content = content }
-
-    btn.MouseButton1Click:Connect(function()
-        if activeTab then
-            activeTab.btn.BackgroundColor3 = Theme.panel
-            activeTab.btn.TextColor3 = Theme.textDim
-            activeTab.content.Visible = false
-        end
-        activeTab = tabs[name]
-        btn.BackgroundColor3 = Theme.card
-        btn.TextColor3 = Theme.accent
-        content.Visible = true
-    end)
-
-    return content
-end
-
-local visualsTab  = makeTab("Visuals", 1)
-local aimTab      = makeTab("Aim", 2)
-local movementTab = makeTab("Movement", 3)
-local miscTab     = makeTab("Misc", 4)
-
--- ============ СИСТЕМА БИНДОВ ============
-local Keybinds = {}          -- [name] = KeyCode
-local toggleFunctions = {}   -- [name] = function() переключает фичу
-local bindButtons = {}       -- [name] = TextButton (для обновления текста)
-local bindListening = nil    -- имя фичи, которая ждёт клавишу
-
-local function createBindButton(card, name)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 66, 0, 22)
-    btn.Position = UDim2.new(1, -128, 0.5, -11)
-    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
-    btn.Text = "Key"
-    btn.TextColor3 = Theme.textDim
-    btn.Font = Enum.Font.GothamMedium
-    btn.TextSize = 11
-    btn.Parent = card
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-
-    btn.MouseButton1Click:Connect(function()
-        bindListening = name
-        btn.Text = "..."
-        btn.TextColor3 = Theme.accent
-    end)
-
-    bindButtons[name] = btn
-    return btn
-end
-
--- Глобальный обработчик: бинды + Right Shift
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    -- Если ждём клавишу для бинда
-    if bindListening then
-        if input.KeyCode and input.KeyCode ~= Enum.KeyCode.Unknown then
-            local name = bindListening
-            Keybinds[name] = input.KeyCode
-            local btn = bindButtons[name]
-            if btn then
-                btn.Text = input.KeyCode.Name
-                btn.TextColor3 = Theme.text
-            end
-            bindListening = nil
-        end
-        return
-    end
-
-    if gameProcessed then return end
-
-    -- Right Shift = меню
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        MainFrame.Visible = not MainFrame.Visible
-        return
-    end
-
-    -- Бинд-тумблеры
-    for name, key in pairs(Keybinds) do
-        if input.KeyCode == key and toggleFunctions[name] then
-            toggleFunctions[name]()
-            break
-        end
-    end
-end)
-
 -- ============ UI-ХЕЛПЕРЫ ============
-
-local function makeCard(parent, name, desc, order)
+local function makeCard(parent, name, desc)
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -10, 0, 52)
     card.BackgroundColor3 = Theme.card
@@ -351,11 +274,31 @@ local function makeCard(parent, name, desc, order)
     return card
 end
 
--- Карточка с тумблером + биндом
+local function createBindButton(card, name)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 66, 0, 22)
+    btn.Position = UDim2.new(1, -128, 0.5, -11)
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
+    btn.Text = "Key"
+    btn.TextColor3 = Theme.textDim
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 11
+    btn.Parent = card
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    btn.MouseButton1Click:Connect(function()
+        bindListening = name
+        btn.Text = "..."
+        btn.TextColor3 = Theme.accent
+    end)
+
+    bindButtons[name] = btn
+    return btn
+end
+
 local function addToggleCard(parent, name, desc, default, callback)
     local card = makeCard(parent, name, desc)
 
-    -- Пилюля-переключатель
     local pill = Instance.new("Frame")
     pill.Size = UDim2.new(0, 40, 0, 20)
     pill.Position = UDim2.new(1, -52, 0.5, -10)
@@ -391,10 +334,7 @@ local function addToggleCard(parent, name, desc, default, callback)
         end
     end)
 
-    -- Кнопка бинда
     createBindButton(card, name)
-
-    -- Регистрируем функцию для бинда
     toggleFunctions[name] = function()
         setState(not state)
     end
@@ -402,7 +342,6 @@ local function addToggleCard(parent, name, desc, default, callback)
     return card
 end
 
--- Карточка со слайдером
 local function addSliderCard(parent, name, desc, min, max, default, callback)
     local card = makeCard(parent, name, desc)
     card.Size = UDim2.new(1, -10, 0, 64)
@@ -471,7 +410,6 @@ local function addSliderCard(parent, name, desc, min, max, default, callback)
     return card
 end
 
--- Карточка с кнопкой действия
 local function addActionButton(parent, name, desc, text, callback)
     local card = makeCard(parent, name, desc)
     local btn = Instance.new("TextButton")
@@ -511,8 +449,7 @@ addActionButton(visualsTab, "ESP Color", "Сменить цвет ESP игрок
     btn.BackgroundColor3 = Config.ESPColor
 end)
 
--- World ESP
-addToggleCard(visualsTab, "World ESP", "Подсветка объектов мира (сундуки, лут и т.д.)", Config.WorldESP, function(s)
+addToggleCard(visualsTab, "World ESP", "Подсветка объектов мира", Config.WorldESP, function(s)
     Config.WorldESP = s
     for _, hl in pairs(worldHighlights) do
         hl.Enabled = s
@@ -538,8 +475,7 @@ addActionButton(visualsTab, "World ESP Color", "Сменить цвет подс
     end
 end)
 
--- Поле ввода имён объектов для World ESP
-local worldCard = makeCard(visualsTab, "World Object Names", "Имена объектов через запятую", 99)
+local worldCard = makeCard(visualsTab, "World Object Names", "Имена объектов через запятую")
 worldCard.Size = UDim2.new(1, -10, 0, 64)
 
 local worldInput = Instance.new("TextBox")
@@ -564,7 +500,7 @@ worldInput.FocusLost:Connect(function()
     end
     if #names > 0 then
         Config.WorldNames = names
-        rescanWorld()
+        if rescanWorld then rescanWorld() end
     end
 end)
 
@@ -603,22 +539,22 @@ end)
 -- ============ ВКЛАДКА: MOVEMENT ============
 addToggleCard(movementTab, "Speed Hack", "Полностью вкл/выкл скорость", Config.WalkSpeedEnabled, function(s)
     Config.WalkSpeedEnabled = s
-    applyMovement()
+    if applyMovement then applyMovement() end
 end)
 
 addSliderCard(movementTab, "WalkSpeed", "Скорость (обычная = 16)", 16, 200, Config.WalkSpeed, function(v)
     Config.WalkSpeed = v
-    applyMovement()
+    if applyMovement then applyMovement() end
 end)
 
-addToggleCard(movementTab, "Jump Strength", "Полностью вкл/выкл усиленный прыжок", Config.JumpEnabled, function(s)
+addToggleCard(movementTab, "Jump Strength", "Полностью вкл/выкл прыжок", Config.JumpEnabled, function(s)
     Config.JumpEnabled = s
-    applyMovement()
+    if applyMovement then applyMovement() end
 end)
 
 addSliderCard(movementTab, "JumpPower", "Сила прыжка (обычная = 50)", 50, 300, Config.JumpPower, function(v)
     Config.JumpPower = v
-    applyMovement()
+    if applyMovement then applyMovement() end
 end)
 
 addToggleCard(movementTab, "Fly", "Полёт: WASD + Space/Shift", Config.FlyEnabled, function(s) Config.FlyEnabled = s end)
@@ -647,10 +583,11 @@ addActionButton(miscTab, "Menu Accent", "Сменить акцентный цв�
     btn.BackgroundColor3 = Theme.accent
 end)
 
--- Активная вкладка по умолчанию
-tabs["Visuals"].btn.BackgroundColor3 = Theme.card
-tabs["Visuals"].btn.TextColor3 = Theme.accent
-tabs["Visuals"].content.Visible = true
+-- Активная вкладка по умолчанию: VISUALS
+activeTab = tabs["Visuals"]
+activeTab.btn.BackgroundColor3 = Theme.card
+activeTab.btn.TextColor3 = Theme.accent
+activeTab.content.Visible = true
 
 -- ============ КРУГ FOV ============
 local fovCircle = Instance.new("Frame")
@@ -666,12 +603,36 @@ fovStroke.Thickness = 1.5
 fovStroke.Transparency = 0.4
 trackAccent(fovStroke, "Color")
 
--- ============ ЛОГИКА ЧИТА ============
-local espData = {}
-local worldHighlights = {}
+-- ============ ВВОД: БИНДЫ + RIGHT SHIFT ============
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if bindListening then
+        if input.KeyCode and input.KeyCode ~= Enum.KeyCode.Unknown then
+            local name = bindListening
+            Keybinds[name] = input.KeyCode
+            local btn = bindButtons[name]
+            if btn then
+                btn.Text = input.KeyCode.Name
+                btn.TextColor3 = Theme.text
+            end
+            bindListening = nil
+        end
+        return
+    end
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        MainFrame.Visible = not MainFrame.Visible
+        return
+    end
+    for name, key in pairs(Keybinds) do
+        if input.KeyCode == key and toggleFunctions[name] then
+            toggleFunctions[name]()
+            break
+        end
+    end
+end)
 
--- === MOVEMENT ===
-function applyMovement()
+-- ============ ЛОГИКА: MOVEMENT ============
+applyMovement = function()
     local char = LP.Character
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
@@ -681,7 +642,7 @@ function applyMovement()
     hum.JumpHeight = Config.JumpEnabled and (Config.JumpPower / 2) or 7.2
 end
 
--- === WORLD ESP ===
+-- ============ ЛОГИКА: WORLD ESP ============
 local function matchWorldName(objName)
     for _, n in ipairs(Config.WorldNames) do
         if objName:lower():find(n:lower(), 1, true) then
@@ -691,7 +652,7 @@ local function matchWorldName(objName)
     return false
 end
 
-function addWorldESP(obj)
+local function addWorldESP(obj)
     if worldHighlights[obj] then return end
     if not (obj:IsA("BasePart") or obj:IsA("Model")) then return end
     if not matchWorldName(obj.Name) then return end
@@ -707,13 +668,11 @@ function addWorldESP(obj)
     worldHighlights[obj] = hl
 end
 
-function rescanWorld()
-    -- Удалить старые
+rescanWorld = function()
     for _, hl in pairs(worldHighlights) do
         if hl and hl.Parent then hl:Destroy() end
     end
     worldHighlights = {}
-    -- Скан заново
     for _, obj in ipairs(workspace:GetDescendants()) do
         addWorldESP(obj)
     end
@@ -726,7 +685,7 @@ workspace.DescendantAdded:Connect(function(obj)
     end
 end)
 
--- === PLAYER ESP ===
+-- ============ ЛОГИКА: PLAYER ESP ============
 local function buildESP(player)
     if player == LP then return end
 
@@ -749,7 +708,6 @@ local function buildESP(player)
         hl.Parent = char
         table.insert(data, hl)
 
-        -- Трассер (линия)
         local tracer = Instance.new("Frame")
         tracer.Name = "ESP_Tracer"
         tracer.AnchorPoint = Vector2.new(0.5, 1)
@@ -832,7 +790,7 @@ local function buildESP(player)
     player.CharacterAdded:Connect(onChar)
 end
 
--- === SILENT AIM ===
+-- ============ ЛОГИКА: AIM ============
 local function getEnemyParts()
     local parts = {}
     for _, p in ipairs(Players:GetPlayers()) do
@@ -885,13 +843,12 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
             root.CFrame = CFrame.lookAt(root.Position, target.part.Position)
         end
     end
-
     if Config.AimMode == "Camera" or Config.AimMode == "Both" then
         CAM.CFrame = CFrame.lookAt(CAM.CFrame.Position, target.part.Position)
     end
 end)
 
--- === FLY ===
+-- ============ ЛОГИКА: FLY ============
 local function updateFly()
     local char = LP.Character
     if not char then return end
@@ -921,12 +878,10 @@ local function updateFly()
     end
 end
 
--- === ГЛАВНЫЙ ЦИКЛ ===
+-- ============ ГЛАВНЫЙ ЦИКЛ ============
 RunService.RenderStepped:Connect(function(dt)
-    -- FOV круг
     fovCircle.Visible = Config.FOVCircle and Config.AimbotEnabled
 
-    -- AIMBOT
     if Config.AimbotEnabled then
         local target = getClosestEnemy(math.huge)
         if target then
@@ -936,7 +891,6 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- FLY
     if Config.FlyEnabled then
         local char = LP.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -955,7 +909,6 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- PLAYER ESP обновление
     for player, data in pairs(espData) do
         if data.highlight then
             local visible = Config.ESPEnabled
@@ -967,7 +920,6 @@ RunService.RenderStepped:Connect(function(dt)
                     alive = false
                 end
             end
-
             visible = visible and alive
 
             data.highlight.FillColor = Config.ESPColor
@@ -978,7 +930,6 @@ RunService.RenderStepped:Connect(function(dt)
             data.distLabel.Visible = visible and Config.ESPDistance
             data.healthFill.Parent.Visible = visible and Config.ESPHealthBar
 
-            -- Трассер
             if visible and Config.ESPTracers and player.Character then
                 local root = player.Character:FindFirstChild("HumanoidRootPart")
                 if root then
@@ -1001,7 +952,6 @@ RunService.RenderStepped:Connect(function(dt)
                 data.tracer.Visible = false
             end
 
-            -- Дистанция
             if data.distLabel.Visible and LP.Character then
                 local myRoot = LP.Character:FindFirstChild("HumanoidRootPart")
                 local head = data.distLabel.Parent and data.distLabel.Parent.Adornee
@@ -1011,7 +961,6 @@ RunService.RenderStepped:Connect(function(dt)
                 end
             end
 
-            -- Здоровье
             if data.healthFill.Parent.Visible and player.Character then
                 local hum = player.Character:FindFirstChildOfClass("Humanoid")
                 if hum then
@@ -1048,10 +997,9 @@ for _, player in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerAdded:Connect(buildESP)
 
--- World ESP скан
 task.spawn(function()
     task.wait(1)
     rescanWorld()
 end)
 
-print("✅ Degrade Cheat v6 загружен! Правый Shift — меню. Бинды: нажми 'Key' на карточке.")
+print("✅ Degrade Cheat v6.1 загружен! Правый Shift — меню.")
