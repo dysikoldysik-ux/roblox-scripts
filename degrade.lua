@@ -1,7 +1,8 @@
 --[[
-    ⚔ DEGRADE CHEAT v6.1 ⚔
-    Исправлены вкладки + бинды + World ESP
+    ⚔ DEGRADE CHEAT v7 ⚔
+    Улучшенный аимбот + Hold-бинды + Skeleton ESP
     Меню: ПРАВЫЙ SHIFT
+    Бинд: ЛКМ = назначить клавишу, ПКМ = Toggle/Hold
 ]]
 
 local Players = game:GetService("Players")
@@ -15,16 +16,23 @@ local CAM = workspace.CurrentCamera
 
 -- ============ КОНФИГ ============
 local Config = {
+    -- Visuals
     ESPEnabled = true, ESPBoxes = true, ESPNames = true, ESPDistance = true,
     ESPHealthBar = true, ESPTracers = false, ESPIgnoreDead = true,
-    ESPMaxDist = 500, ESPColor = Color3.fromRGB(0, 210, 140), FOVCircle = true,
+    ESPSkeleton = true, ESPMaxDist = 500,
+    ESPColor = Color3.fromRGB(0, 210, 140), FOVCircle = true,
     WorldESP = true, WorldESPColor = Color3.fromRGB(255, 200, 60),
     WorldNames = {"Chest", "Loot", "Item", "Door", "Coin", "Weapon", "Pickup"},
+    -- Aim
     SilentAim = false, SilentRange = 80, HitChance = 85,
-    AimMode = "Body", TargetPart = "Head", AimbotEnabled = false, AimbotSmooth = 8,
+    AimMode = "Body", TargetPart = "Head",
+    AimbotEnabled = false, AimbotSmooth = 6,
+    AimFOV = 150, AimLock = true,
+    -- Movement
     WalkSpeedEnabled = true, WalkSpeed = 50,
     JumpEnabled = true, JumpPower = 100,
     FlyEnabled = false, FlySpeed = 60,
+    -- Misc
     Fullbright = true,
 }
 
@@ -53,7 +61,7 @@ local Theme = {
     off = Color3.fromRGB(60, 60, 78),
 }
 
--- ============ СОСТОЯНИЕ (объявляем ДО использования!) ============
+-- ============ СОСТОЯНИЕ ============
 local accentElements = {}
 local tabs = {}
 local activeTab = nil
@@ -61,15 +69,16 @@ local TabBar = nil
 local espData = {}
 local worldHighlights = {}
 local Keybinds = {}
-local toggleFunctions = {}
+local bindModes = {}      -- [name] = "Toggle" или "Hold"
+local featureSetters = {} -- [name] = function(state)
+local featureStates = {}  -- [name] = текущее состояние
 local bindButtons = {}
 local bindListening = nil
+local holdActive = {}     -- [name] = активен ли hold-бинд сейчас
 
--- Функции-заглушки (переопределяем позже)
 local applyMovement
 local rescanWorld
 
--- ============ СМЕНА АКЦЕНТА ============
 local function trackAccent(inst, prop)
     table.insert(accentElements, { inst, prop or "BackgroundColor3" })
 end
@@ -144,7 +153,7 @@ local version = Instance.new("TextLabel")
 version.Size = UDim2.new(0, 60, 1, 0)
 version.Position = UDim2.new(0, 100, 0, 0)
 version.BackgroundTransparency = 1
-version.Text = "v6.1"
+version.Text = "v7"
 version.TextColor3 = Theme.accent
 version.Font = Enum.Font.GothamBold
 version.TextSize = 13
@@ -194,13 +203,11 @@ local function makeTab(name, order)
     tabs[name] = { btn = btn, content = content }
 
     btn.MouseButton1Click:Connect(function()
-        -- скрыть предыдущую вкладку
         if activeTab then
             activeTab.btn.BackgroundColor3 = Theme.panel
             activeTab.btn.TextColor3 = Theme.textDim
             activeTab.content.Visible = false
         end
-        -- показать новую
         activeTab = tabs[name]
         btn.BackgroundColor3 = Theme.card
         btn.TextColor3 = Theme.accent
@@ -215,7 +222,7 @@ local aimTab      = makeTab("Aim", 2)
 local movementTab = makeTab("Movement", 3)
 local miscTab     = makeTab("Misc", 4)
 
--- Кнопка свернуть (после создания TabBar!)
+-- Кнопка свернуть
 local minimizeBtn = Instance.new("TextButton")
 minimizeBtn.Size = UDim2.new(0, 26, 0, 26)
 minimizeBtn.Position = UDim2.new(1, -36, 0, 10)
@@ -274,10 +281,24 @@ local function makeCard(parent, name, desc)
     return card
 end
 
+local function updateBindText(name)
+    local btn = bindButtons[name]
+    if not btn then return end
+    local key = Keybinds[name]
+    if key then
+        local mode = bindModes[name] == "Hold" and "H" or "T"
+        btn.Text = key.Name .. " · " .. mode
+        btn.TextColor3 = Theme.text
+    else
+        btn.Text = "Key"
+        btn.TextColor3 = Theme.textDim
+    end
+end
+
 local function createBindButton(card, name)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 66, 0, 22)
-    btn.Position = UDim2.new(1, -128, 0.5, -11)
+    btn.Size = UDim2.new(0, 76, 0, 22)
+    btn.Position = UDim2.new(1, -138, 0.5, -11)
     btn.BackgroundColor3 = Color3.fromRGB(35, 35, 48)
     btn.Text = "Key"
     btn.TextColor3 = Theme.textDim
@@ -286,13 +307,21 @@ local function createBindButton(card, name)
     btn.Parent = card
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
 
+    -- ЛКМ: назначить клавишу
     btn.MouseButton1Click:Connect(function()
         bindListening = name
         btn.Text = "..."
         btn.TextColor3 = Theme.accent
     end)
 
+    -- ПКМ: переключить Toggle/Hold
+    btn.MouseButton2Click:Connect(function()
+        bindModes[name] = (bindModes[name] == "Hold") and "Toggle" or "Hold"
+        updateBindText(name)
+    end)
+
     bindButtons[name] = btn
+    bindModes[name] = "Toggle"
     return btn
 end
 
@@ -319,6 +348,7 @@ local function addToggleCard(parent, name, desc, default, callback)
     local state = default
     local function setState(s)
         state = s
+        featureStates[name] = s
         TweenService:Create(pill, TweenInfo.new(0.15), {
             BackgroundColor3 = s and Theme.accent or Theme.off
         }):Play()
@@ -335,9 +365,10 @@ local function addToggleCard(parent, name, desc, default, callback)
     end)
 
     createBindButton(card, name)
-    toggleFunctions[name] = function()
-        setState(not state)
-    end
+
+    -- Регистрируем сеттер для биндов
+    featureSetters[name] = setState
+    featureStates[name] = default
 
     return card
 end
@@ -433,8 +464,9 @@ end
 addToggleCard(visualsTab, "Player ESP", "Видеть игроков сквозь стены", Config.ESPEnabled, function(s) Config.ESPEnabled = s end)
 addToggleCard(visualsTab, "Body Highlight", "Подсветка тела игрока", Config.ESPBoxes, function(s) Config.ESPBoxes = s end)
 addToggleCard(visualsTab, "Names", "Имя игрока над головой", Config.ESPNames, function(s) Config.ESPNames = s end)
-addToggleCard(visualsTab, "Distance", "Дистанция до игрока", Config.ESPDistance, function(s) Config.ESPDistance = s end)
+addToggleCard(visualsTab, "Distance", "Дистанция до игрока (м)", Config.ESPDistance, function(s) Config.ESPDistance = s end)
 addToggleCard(visualsTab, "Health Bar", "Полоска здоровья", Config.ESPHealthBar, function(s) Config.ESPHealthBar = s end)
+addToggleCard(visualsTab, "Skeleton", "Скелет игрока (линии между частями тела)", Config.ESPSkeleton, function(s) Config.ESPSkeleton = s end)
 addToggleCard(visualsTab, "Tracers", "Линии от низа экрана к игрокам", Config.ESPTracers, function(s) Config.ESPTracers = s end)
 addToggleCard(visualsTab, "Ignore Dead", "Прятать ESP мёртвых игроков", Config.ESPIgnoreDead, function(s) Config.ESPIgnoreDead = s end)
 addToggleCard(visualsTab, "FOV Circle", "Круг зоны прицеливания", Config.FOVCircle, function(s) Config.FOVCircle = s end)
@@ -505,6 +537,17 @@ worldInput.FocusLost:Connect(function()
 end)
 
 -- ============ ВКЛАДКА: AIM ============
+addToggleCard(aimTab, "Aimbot", "Автоматически наводится на цель", Config.AimbotEnabled, function(s) Config.AimbotEnabled = s end)
+addToggleCard(aimTab, "Lock Target", "Захватывать цель, пока не умрёт", Config.AimLock, function(s) Config.AimLock = s end)
+
+addSliderCard(aimTab, "Aim FOV", "Радиус поиска цели (пиксели)", 50, 400, Config.AimFOV, function(v)
+    Config.AimFOV = v
+end)
+
+addSliderCard(aimTab, "Aim Smoothing", "1 = мгновенно, 20 = очень плавно", 1, 20, Config.AimbotSmooth, function(v)
+    Config.AimbotSmooth = v
+end)
+
 addToggleCard(aimTab, "Silent Aim", "Попадания мимо прицела автоматически", Config.SilentAim, function(s) Config.SilentAim = s end)
 
 addSliderCard(aimTab, "Silent Range", "Дистанция поиска цели (studs)", 10, 250, Config.SilentRange, function(v)
@@ -528,12 +571,6 @@ end)
 addActionButton(aimTab, "Target Part", "Часть тела для прицела", "Head", function(btn)
     Config.TargetPart = (Config.TargetPart == "Head") and "HumanoidRootPart" or "Head"
     btn.Text = Config.TargetPart
-end)
-
-addToggleCard(aimTab, "Aimbot", "Плавная доводка камеры на цель", Config.AimbotEnabled, function(s) Config.AimbotEnabled = s end)
-
-addSliderCard(aimTab, "Aim Smoothing", "1 = резко, 20 = плавно", 1, 20, Config.AimbotSmooth, function(v)
-    Config.AimbotSmooth = v
 end)
 
 -- ============ ВКЛАДКА: MOVEMENT ============
@@ -583,17 +620,18 @@ addActionButton(miscTab, "Menu Accent", "Сменить акцентный цв�
     btn.BackgroundColor3 = Theme.accent
 end)
 
--- Активная вкладка по умолчанию: VISUALS
+-- Активная вкладка: Visuals
 activeTab = tabs["Visuals"]
 activeTab.btn.BackgroundColor3 = Theme.card
 activeTab.btn.TextColor3 = Theme.accent
 activeTab.content.Visible = true
 
--- ============ КРУГ FOV ============
+-- ============ ЭЛЕМЕНТЫ ПРИЦЕЛА ============
+-- Круг FOV
 local fovCircle = Instance.new("Frame")
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
-fovCircle.Size = UDim2.new(0, 160, 0, 160)
+fovCircle.Size = UDim2.new(0, Config.AimFOV * 2, 0, Config.AimFOV * 2)
 fovCircle.BackgroundTransparency = 1
 fovCircle.Parent = ScreenGui
 Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(0.5, 0)
@@ -603,30 +641,66 @@ fovStroke.Thickness = 1.5
 fovStroke.Transparency = 0.4
 trackAccent(fovStroke, "Color")
 
+-- Индикатор цели (кружок на цели)
+local targetIndicator = Instance.new("Frame")
+targetIndicator.AnchorPoint = Vector2.new(0.5, 0.5)
+targetIndicator.Size = UDim2.new(0, 14, 0, 14)
+targetIndicator.BackgroundTransparency = 1
+targetIndicator.Visible = false
+targetIndicator.Parent = ScreenGui
+Instance.new("UICorner", targetIndicator).CornerRadius = UDim.new(1, 0)
+local targetStroke = Instance.new("UIStroke", targetIndicator)
+targetStroke.Color = Color3.fromRGB(255, 255, 255)
+targetStroke.Thickness = 2
+
 -- ============ ВВОД: БИНДЫ + RIGHT SHIFT ============
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    -- Назначение клавиши бинда
     if bindListening then
         if input.KeyCode and input.KeyCode ~= Enum.KeyCode.Unknown then
             local name = bindListening
             Keybinds[name] = input.KeyCode
-            local btn = bindButtons[name]
-            if btn then
-                btn.Text = input.KeyCode.Name
-                btn.TextColor3 = Theme.text
-            end
+            updateBindText(name)
             bindListening = nil
         end
         return
     end
     if gameProcessed then return end
+
+    -- Right Shift = меню
     if input.KeyCode == Enum.KeyCode.RightShift then
         MainFrame.Visible = not MainFrame.Visible
         return
     end
+
+    -- Бинды
     for name, key in pairs(Keybinds) do
-        if input.KeyCode == key and toggleFunctions[name] then
-            toggleFunctions[name]()
-            break
+        if input.KeyCode == key then
+            local mode = bindModes[name] or "Toggle"
+            if mode == "Hold" then
+                -- Hold: включили при нажатии
+                if featureSetters[name] and not holdActive[name] then
+                    holdActive[name] = true
+                    featureSetters[name](true)
+                end
+            else
+                -- Toggle: переключили при нажатии
+                if featureSetters[name] then
+                    featureSetters[name](not featureStates[name])
+                end
+            end
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    -- Hold-бинды: выключаем при отпускании
+    for name, key in pairs(Keybinds) do
+        if input.KeyCode == key and (bindModes[name] == "Hold") and holdActive[name] then
+            holdActive[name] = false
+            if featureSetters[name] then
+                featureSetters[name](false)
+            end
         end
     end
 end)
@@ -686,6 +760,44 @@ workspace.DescendantAdded:Connect(function(obj)
 end)
 
 -- ============ ЛОГИКА: PLAYER ESP ============
+local function getPart(char, names)
+    for _, n in ipairs(names) do
+        local p = char:FindFirstChild(n)
+        if p then return p end
+    end
+    return nil
+end
+
+-- Линия для скелета/трассера
+local function makeLine(color)
+    local line = Instance.new("Frame")
+    line.BackgroundColor3 = color
+    line.BorderSizePixel = 0
+    line.AnchorPoint = Vector2.new(0, 0.5)
+    line.Size = UDim2.new(0, 2, 0, 0)
+    line.Visible = false
+    line.Parent = ScreenGui
+    return line
+end
+
+local function setLine(line, partA, partB)
+    if not partA or not partB then
+        line.Visible = false
+        return
+    end
+    local p1, v1 = CAM:WorldToViewportPoint(partA.Position)
+    local p2, v2 = CAM:WorldToViewportPoint(partB.Position)
+    if v1 and v2 then
+        line.Visible = true
+        local delta = Vector2.new(p2.X - p1.X, p2.Y - p1.Y)
+        line.Position = UDim2.new(0, p1.X, 0, p1.Y)
+        line.Size = UDim2.new(0, 2, 0, delta.Magnitude)
+        line.Rotation = math.deg(math.atan2(-delta.Y, delta.X))
+    else
+        line.Visible = false
+    end
+end
+
 local function buildESP(player)
     if player == LP then return end
 
@@ -698,6 +810,7 @@ local function buildESP(player)
         local data = {}
         espData[player] = data
 
+        -- Highlight
         local hl = Instance.new("Highlight")
         hl.Name = "ESP_Highlight"
         hl.Adornee = char
@@ -708,19 +821,22 @@ local function buildESP(player)
         hl.Parent = char
         table.insert(data, hl)
 
-        local tracer = Instance.new("Frame")
-        tracer.Name = "ESP_Tracer"
-        tracer.AnchorPoint = Vector2.new(0.5, 1)
-        tracer.BackgroundColor3 = Config.ESPColor
-        tracer.BorderSizePixel = 0
-        tracer.Size = UDim2.new(0, 2, 0, 100)
-        tracer.Visible = false
-        tracer.Parent = ScreenGui
-        table.insert(data, tracer)
+        -- Трассер
+        data.tracer = makeLine(Config.ESPColor)
+        table.insert(data, data.tracer)
+
+        -- Скелет: 5 линий
+        data.bones = {}
+        for i = 1, 5 do
+            local bone = makeLine(Config.ESPColor)
+            table.insert(data.bones, bone)
+            table.insert(data, bone)
+        end
 
         local head = char:WaitForChild("Head", 5)
         if not head then return end
 
+        -- Инфо-панель
         local bb = Instance.new("BillboardGui")
         bb.Name = "ESP_Info"
         bb.Adornee = head
@@ -780,7 +896,6 @@ local function buildESP(player)
         table.insert(data, distLabel)
 
         data.highlight = hl
-        data.tracer = tracer
         data.nameLabel = nameLabel
         data.healthFill = hbFill
         data.distLabel = distLabel
@@ -809,6 +924,32 @@ local function getEnemyParts()
     return parts
 end
 
+-- Цель для аимбота: ближайшая к центру экрана в радиусе FOV
+local currentAimTarget = nil
+
+local function isValidTarget(e)
+    if not e or not e.part then return false end
+    if not e.part.Parent then return false end
+    local hum = e.part.Parent:FindFirstChildOfClass("Humanoid")
+    return hum and hum.Health > 0
+end
+
+local function getAimTarget()
+    local center = Vector2.new(CAM.ViewportSize.X / 2, CAM.ViewportSize.Y / 2)
+    local best, bestDist = nil, Config.AimFOV
+    for _, e in ipairs(getEnemyParts()) do
+        local pos, onScreen = CAM:WorldToViewportPoint(e.part.Position)
+        if onScreen then
+            local d = (Vector2.new(pos.X, pos.Y) - center).Magnitude
+            if d < bestDist then
+                bestDist = d
+                best = e
+            end
+        end
+    end
+    return best
+end
+
 local function getClosestEnemy(maxRange)
     local closest, closestDist = nil, maxRange or math.huge
     local char = LP.Character
@@ -825,6 +966,7 @@ local function getClosestEnemy(maxRange)
     return closest
 end
 
+-- Silent aim при атаке
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
@@ -880,17 +1022,44 @@ end
 
 -- ============ ГЛАВНЫЙ ЦИКЛ ============
 RunService.RenderStepped:Connect(function(dt)
+    -- === AIMBOT ===
     fovCircle.Visible = Config.FOVCircle and Config.AimbotEnabled
+    fovCircle.Size = UDim2.new(0, Config.AimFOV * 2, 0, Config.AimFOV * 2)
 
     if Config.AimbotEnabled then
-        local target = getClosestEnemy(math.huge)
-        if target then
-            local goal = CFrame.new(CAM.CFrame.Position, target.part.Position)
+        -- Выбираем цель
+        if Config.AimLock and isValidTarget(currentAimTarget) then
+            -- Держим захваченную цель
+        else
+            currentAimTarget = getAimTarget()
+        end
+
+        if currentAimTarget and isValidTarget(currentAimTarget) then
+            local part = currentAimTarget.part
+
+            -- Индикатор на цели
+            local screenPos, onScreen = CAM:WorldToViewportPoint(part.Position)
+            if onScreen then
+                targetIndicator.Visible = true
+                targetIndicator.Position = UDim2.new(0, screenPos.X, 0, screenPos.Y)
+            else
+                targetIndicator.Visible = false
+            end
+
+            -- Наводим камеру на цель
+            local goal = CFrame.new(CAM.CFrame.Position, part.Position)
             local alpha = 1 - math.exp(-Config.AimbotSmooth * dt)
             CAM.CFrame = CAM.CFrame:Lerp(goal, alpha)
+        else
+            targetIndicator.Visible = false
+            currentAimTarget = nil
         end
+    else
+        targetIndicator.Visible = false
+        currentAimTarget = nil
     end
 
+    -- === FLY ===
     if Config.FlyEnabled then
         local char = LP.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -909,6 +1078,7 @@ RunService.RenderStepped:Connect(function(dt)
         end
     end
 
+    -- === ESP ===
     for player, data in pairs(espData) do
         if data.highlight then
             local visible = Config.ESPEnabled
@@ -930,6 +1100,7 @@ RunService.RenderStepped:Connect(function(dt)
             data.distLabel.Visible = visible and Config.ESPDistance
             data.healthFill.Parent.Visible = visible and Config.ESPHealthBar
 
+            -- Трассер
             if visible and Config.ESPTracers and player.Character then
                 local root = player.Character:FindFirstChild("HumanoidRootPart")
                 if root then
@@ -952,6 +1123,38 @@ RunService.RenderStepped:Connect(function(dt)
                 data.tracer.Visible = false
             end
 
+            -- Скелет
+            if visible and Config.ESPSkeleton and player.Character then
+                local char = player.Character
+                local torso = getPart(char, {"HumanoidRootPart", "UpperTorso", "Torso"})
+                local headP = char:FindFirstChild("Head")
+                local leftArm = getPart(char, {"LeftArm", "LeftUpperArm"})
+                local rightArm = getPart(char, {"RightArm", "RightUpperArm"})
+                local leftLeg = getPart(char, {"LeftLeg", "LeftUpperLeg"})
+                local rightLeg = getPart(char, {"RightLeg", "RightUpperLeg"})
+
+                local bones = {
+                    {headP, torso},
+                    {torso, leftArm},
+                    {torso, rightArm},
+                    {torso, leftLeg},
+                    {torso, rightLeg},
+                }
+                for i, bone in ipairs(data.bones) do
+                    if bones[i] then
+                        setLine(bone, bones[i][1], bones[i][2])
+                        bone.BackgroundColor3 = Config.ESPColor
+                    else
+                        bone.Visible = false
+                    end
+                end
+            else
+                for _, bone in ipairs(data.bones) do
+                    bone.Visible = false
+                end
+            end
+
+            -- Дистанция
             if data.distLabel.Visible and LP.Character then
                 local myRoot = LP.Character:FindFirstChild("HumanoidRootPart")
                 local head = data.distLabel.Parent and data.distLabel.Parent.Adornee
@@ -961,6 +1164,7 @@ RunService.RenderStepped:Connect(function(dt)
                 end
             end
 
+            -- Здоровье
             if data.healthFill.Parent.Visible and player.Character then
                 local hum = player.Character:FindFirstChildOfClass("Humanoid")
                 if hum then
@@ -1002,4 +1206,4 @@ task.spawn(function()
     rescanWorld()
 end)
 
-print("✅ Degrade Cheat v6.1 загружен! Правый Shift — меню.")
+print("✅ Degrade Cheat v7 загружен! Правый Shift — меню. ПКМ по бинду = Toggle/Hold.")
